@@ -14,6 +14,7 @@
 #include <rex/version.h>
 #include <imgui.h>
 #include <algorithm>
+#include <string>
 #ifdef REXGLUE_ENABLE_PERF_COUNTERS
 #include <rex/perf/counter.h>
 #include <cinttypes>
@@ -25,6 +26,9 @@ REXCVAR_DEFINE_BOOL(debug_overlay_compact, false, "UI",
                     "The debug overlay shows only the guest frame rate, in a small frameless box");
 REXCVAR_DEFINE_BOOL(debug_overlay_compact_stats, false, "UI",
                     "The FPS-only box also shows the lowest, average and highest frame rate of the last five seconds");
+REXCVAR_DEFINE_STRING(debug_overlay_position, "top_left", "UI",
+                      "Where the FPS-only box is: top_left, top, top_right, bottom_left, bottom or bottom_right")
+    .allowed({"top_left", "top", "top_right", "bottom_left", "bottom", "bottom_right"});
 
 namespace rex::ui {
 
@@ -36,7 +40,12 @@ DebugOverlayDialog::~DebugOverlayDialog() {}
 void DebugOverlayDialog::OnDraw(ImGuiIO& io) {
   if (REXCVAR_GET(debug_overlay_compact)) {
     // Only the frame rate, for a game that offers the overlay as its FPS display.
-    ImGui::SetNextWindowPos(ImVec2(10, 10), ImGuiCond_Always);
+    const std::string position = REXCVAR_GET(debug_overlay_position);
+    // 0 left or top, 0.5 the middle, 1 right or bottom: of the screen and of the box itself.
+    const ImVec2 at(position.ends_with("right") ? 1.0f : position.ends_with("left") ? 0.0f : 0.5f,
+                    position.starts_with("bottom") ? 1.0f : 0.0f);
+    ImGui::SetNextWindowPos(ImVec2(10 + (io.DisplaySize.x - 20) * at.x, 10 + (io.DisplaySize.y - 20) * at.y),
+                            ImGuiCond_Always, at);
     ImGui::SetNextWindowBgAlpha(0.5f);
     if (ImGui::Begin("##fps_only", nullptr,
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav |
