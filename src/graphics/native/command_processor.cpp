@@ -129,6 +129,21 @@ REXCVAR_DEFINE_BOOL(native_check_kept_state, false, "GPU/Native",
                     "Debugging: build the state a draw keeps from the one before it anyway, and "
                     "log where the two differ")
     .lifecycle(rex::cvar::Lifecycle::kHotReload);
+// Measuring what a draw costs (not for players, the picture breaks).
+REXCVAR_DEFINE_INT32(native_test_draws, 0, "GPU/Native",
+                     "Test: 1 = one pixel, 2 = and 3 indices, 3 = state without the draw, 4 = nothing")
+    .range(0, 4)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+REXCVAR_DEFINE_INT32(native_test_repeat, 0, "GPU/Native",
+                     "Test: record every draw this many times more, right after itself")
+    .range(0, 8)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+REXCVAR_DEFINE_INT32(native_test_repeat_state, 0, "GPU/Native",
+                     "Test: what is set again, with the same values, before each repeated draw: 0 = nothing, "
+                     "1 = the pipeline, 2 = the descriptor sets and constants, 3 = both")
+    .range(0, 3)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+static uint64_t g_test_indices[2], g_test_draws[2];
 REXCVAR_DECLARE(bool, present_use_actual_aspect);
 REXCVAR_DECLARE(bool, readback_memexport_fast);
 REXCVAR_DECLARE(std::string, readback_resolve_addresses);
@@ -756,6 +771,11 @@ void NativeCommandProcessor::LogDrawCost(const FrameStats& stats, uint64_t frame
                              double(ticks);
   const double frames = double(stats.frames);
   const double draws = double(stats.issued_draws);
+  REXGPU_INFO("TEST draws (frame {}): mode {}, repeat {} state {}, color {:.0f} draws {:.0f} indices, depth {:.0f} draws "
+              "{:.0f} indices", frame, REXCVAR_GET(native_test_draws),
+              REXCVAR_GET(native_test_repeat), REXCVAR_GET(native_test_repeat_state), g_test_draws[0] / frames,
+              g_test_indices[0] / frames, g_test_draws[1] / frames, g_test_indices[1] / frames);
+  g_test_draws[0] = g_test_draws[1] = g_test_indices[0] = g_test_indices[1] = 0;
   const auto section = [&](DrawSection which) {
     return double(stats.section_ticks[size_t(which)]) * ns_per_tick / draws;
   };
@@ -5887,6 +5907,8 @@ bool NativeCommandProcessor::RecordDraws(std::span<const FrameCommand> commands,
       continue;
     }
     ++recorded_draws;
+    g_test_indices[draw.color_count ? 0 : 1] += pass.test_index_count();
+    ++g_test_draws[draw.color_count ? 0 : 1];
   }
   stats_.recorded_draws += recorded_draws;
   vk.vkCmdEndRendering(command_buffer_);

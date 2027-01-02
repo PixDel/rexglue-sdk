@@ -608,6 +608,7 @@ class DrawPass {
   // a creation thread is still making it. kDropped if it could not be created, kDeferred if it is
   // still being created at the `max_wait_us` deadline; no command is added for either.
   enum class RecordResult : uint8_t { kRecorded, kDeferred, kDropped };
+  uint32_t test_index_count() const { return index_count_; }  // for native_test_draws
   RecordResult Record(VkCommandBuffer commands, VkExtent2D extent, DrawRenderState& state,
                       std::optional<uint64_t> max_wait_us = std::nullopt);
   // The time this pass blocked on its pipeline since the previous call; the command processor

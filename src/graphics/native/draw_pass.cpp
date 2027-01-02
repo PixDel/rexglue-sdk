@@ -11,6 +11,10 @@
 #include "depth_resolve.h"
 #include "edram_depth_clear_spirv.h"
 
+REXCVAR_DECLARE(int32_t, native_test_draws);
+REXCVAR_DECLARE(int32_t, native_test_repeat);
+REXCVAR_DECLARE(int32_t, native_test_repeat_state);
+
 namespace rex::graphics::native {
 namespace {
 
@@ -1482,6 +1486,17 @@ DrawPass::RecordResult DrawPass::Record(VkCommandBuffer commands, VkExtent2D ext
     viewport = {0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 1.0f};
     scissor = {{0, 0}, {0, 0}};
   }
+  // For measuring only. Draws that write memory or clear stay as they are.
+  const bool testable = !memexport_ && !edram_depth_clear_color_;
+  const int32_t test = testable ? REXCVAR_GET(native_test_draws) : 0;
+  const int32_t test_repeat = testable ? REXCVAR_GET(native_test_repeat) : 0;
+  if (test == 4) {
+    return RecordResult::kRecorded;
+  }
+  if (test == 1 || test == 2) {
+    scissor.extent = {std::min(scissor.extent.width, 1u), std::min(scissor.extent.height, 1u)};
+  }
+  const uint32_t test_count = test == 2 ? std::min(index_count_, 3u) : index_count_;
   if (state.SetPipeline(pipeline_)) {
     vk.vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_);
   }
@@ -1543,13 +1558,32 @@ DrawPass::RecordResult DrawPass::Record(VkCommandBuffer commands, VkExtent2D ext
     vk.vkCmdPushConstants(commands, bindings_->pipeline_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                           sizeof(edram_clear_constants_), edram_clear_constants_.data());
   }
+  if (test == 3) {
+    return RecordResult::kRecorded;
+  }
   if (indexed_) {
     if (state.SetIndexBuffer(index_buffer_, index_offset_, index_type_)) {
       vk.vkCmdBindIndexBuffer(commands, index_buffer_, index_offset_, index_type_);
     }
-    vk.vkCmdDrawIndexed(commands, index_count_, 1, 0, 0, 0);
-  } else {
-    vk.vkCmdDraw(commands, index_count_, 1, 0, 0);
+  }
+  for (int32_t i = 0; i <= test_repeat; ++i) {
+    if (i) {
+      const int32_t again = REXCVAR_GET(native_test_repeat_state);
+      if (again & 1) {
+        vk.vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_);
+      }
+      if (again & 2) {
+        vk.vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                   bindings_->pipeline_layout, 0, uint32_t(sets_.size()),
+                                   sets_.data(), uint32_t(dynamic_offsets_.size()),
+                                   dynamic_offsets_.data());
+      }
+    }
+    if (indexed_) {
+      vk.vkCmdDrawIndexed(commands, test_count, 1, 0, 0, 0);
+    } else {
+      vk.vkCmdDraw(commands, test_count, 1, 0, 0);
+    }
   }
   return RecordResult::kRecorded;
 }
